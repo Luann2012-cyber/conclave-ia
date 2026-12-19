@@ -12,6 +12,28 @@ from openai import OpenAI
 st.set_page_config(page_title="Conclave IA", page_icon="⚖️", layout="centered")
 
 
+import base64
+from pathlib import Path as _Path
+
+def aplicar_layout_tribunal():
+    img_path = _Path("assets/conclave_bg.jpg")
+    if img_path.exists():
+        b64 = base64.b64encode(img_path.read_bytes()).decode()
+        st.markdown(f"""
+        <style>
+        .stApp {{
+            background-image: linear-gradient(rgba(15, 18, 25, 0.78), rgba(15, 18, 25, 0.88)),
+                              url("data:image/jpeg;base64,{b64}");
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+        }}
+        </style>
+        """, unsafe_allow_html=True)
+
+aplicar_layout_tribunal()
+
+
 def segredo(nome, padrao=""):
     try:
         return st.secrets[nome]
