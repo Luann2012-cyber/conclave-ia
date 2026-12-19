@@ -12,6 +12,36 @@ from openai import OpenAI
 st.set_page_config(page_title="Conclave IA", page_icon="⚖️", layout="centered")
 
 
+# --- Contador aproximado de tokens (foco na cota gratuita mais restrita) ---
+LIMITE_DIARIO_GRATIS = 100000  # Ajuste conforme o menor limite gratuito (Groq/Gemini)
+
+def estimar_tokens(texto: str) -> int:
+    if not texto:
+        return 0
+    return max(1, round(len(texto) / 4))
+
+def inicializar_contador_tokens():
+    if "tokens_estimados_sessao" not in st.session_state:
+        st.session_state["tokens_estimados_sessao"] = 0
+
+def registrar_tokens(entrada: str, saida: str):
+    inicializar_contador_tokens()
+    st.session_state["tokens_estimados_sessao"] += estimar_tokens(entrada) + estimar_tokens(saida)
+
+def exibir_contador_tokens():
+    inicializar_contador_tokens()
+    usado = st.session_state["tokens_estimados_sessao"]
+    restante = max(0, LIMITE_DIARIO_GRATIS - usado)
+    pct = min(1.0, usado / LIMITE_DIARIO_GRATIS) if LIMITE_DIARIO_GRATIS else 0.0
+    st.caption(
+        f"Tokens estimados (aprox.): **{usado:,}** / {LIMITE_DIARIO_GRATIS:,} "
+        f"(restam ~**{restante:,}** na cota diária de referência)"
+    )
+    st.progress(pct)
+    if pct >= 0.8:
+        st.warning("Atenção: consumo estimado acima de 80% do limite gratuito configurado.")
+
+
 import base64
 from pathlib import Path as _Path
 
@@ -230,3 +260,47 @@ if res:
     st.download_button("📥 Baixar ata completa (.md)", ata_md, nome_arquivo, "text/markdown", use_container_width=True)
 
 st.caption(f"Chamadas de API nesta sessão: {st.session_state.chamadas} · apoio à disciplina, não recomendação de investimento.")
+
+
+def renderizar_linha_do_tempo(registros: list[dict]):
+    """
+    Exibe claramente o que cada IA falou em cada rodada até o veredito.
+    Cada item em `registros` deve ter:
+      - rodada: str (ex.: "Rodada 1 — Proposta Inicial")
+      - agente: str (ex.: "Gemini", "Cético (Groq)", "Pragmático (Groq)")
+      - modelo: str (ex.: "gemini-4-hydrogen")
+      - papel: str (ex.: "Arquiteto / Analista", "Advogado do Diabo", "Juiz / Síntese")
+      - texto: str
+    """
+    st.subheader("Linha do Tempo do Processo Decisório")
+    cores = {
+        "Gemini": "🔵",
+        "Cético": "🔴",
+        "Pragmático": "🟢",
+    }
+    for item in registros:
+        icone = next((v for k, v in cores.items() if k.lower() in item["agente"].lower()), "⚪")
+        titulo = f"{icone} **{item['rodada']}** — {item['agente']} (`{item['modelo']}`)"
+        with st.expander(titulo, expanded=("veredito" in item["rodada"].lower())):
+            st.caption(f"Papel: {item['papel']}")
+            st.markdown(item["texto"])
+
+def gerar_ata_identificada_md(pauta: str, sala: str, registros: list[dict]) -> str:
+    linhas = [
+        f"# Ata do Conclave IA — {sala}",
+        f"**Pauta:** {pauta}",
+        "",
+        "## Registro Completo por IA e Rodada",
+        "",
+    ]
+    for item in registros:
+        linhas.extend([
+            f"### {item['rodada']} — {item['agente']} (`{item['modelo']}`)",
+            f"*Papel:* {item['papel']}",
+            "",
+            item["texto"],
+            "",
+            "---",
+            "",
+        ])
+    return "\n".join(linhas)
