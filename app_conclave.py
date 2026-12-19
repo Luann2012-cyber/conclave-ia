@@ -93,7 +93,7 @@ groq = OpenAI(api_key=segredo("GROQ_API_KEY"), base_url="https://api.groq.com/op
 
 
 # Modelos Gemini por ordem de preferência (o 2.º serve de fallback quando o 1.º dá 503)
-MODELOS_GEMINI = [MODELO_GEMINI, "gemini-2.5-flash-lite"]
+MODELOS_GEMINI = [MODELO_GEMINI, "gemini-3.5-flash-lite"]
 
 
 def _transitorio(e):
