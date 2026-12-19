@@ -1,3 +1,4 @@
+import time, random
 import os
 import re
 import hmac
@@ -91,29 +92,65 @@ gemini = genai.Client(api_key=segredo("GEMINI_API_KEY"))
 groq = OpenAI(api_key=segredo("GROQ_API_KEY"), base_url="https://api.groq.com/openai/v1")
 
 
+# Modelos Gemini por ordem de preferência (o 2.º serve de fallback quando o 1.º dá 503)
+MODELOS_GEMINI = [MODELO_GEMINI, "gemini-2.5-flash-lite"]
+
+
+def _transitorio(e):
+    msg = str(e)
+    return any(k in msg for k in ("503", "UNAVAILABLE", "429", "overloaded", "rate_limit", "RESOURCE_EXHAUSTED"))
+
+
 def chamar_gemini(prompt, sistema, busca=False):
-    def _gerar(com_busca):
+    def _gerar(com_busca, modelo):
         cfg = types.GenerateContentConfig(
             system_instruction=sistema,
             tools=[types.Tool(google_search=types.GoogleSearch())] if com_busca else None,
         )
-        return gemini.models.generate_content(model=MODELO_GEMINI, contents=prompt, config=cfg).text
+        return gemini.models.generate_content(model=modelo, contents=prompt, config=cfg).text
+
+    def _com_retry(com_busca):
+        ultimo = None
+        for modelo in dict.fromkeys(MODELOS_GEMINI):
+            for i in range(2):
+                try:
+                    return _gerar(com_busca, modelo)
+                except Exception as e:
+                    ultimo = e
+                    if not _transitorio(e):
+                        raise
+                    time.sleep(1.5 * (i + 1) + random.random())
+        raise ultimo
 
     if busca:
         try:
-            return _gerar(True)
+            return _com_retry(True)
         except Exception:
-            return "(busca indisponível, resposta sem checagem externa)\n\n" + _gerar(False)
-    return _gerar(False)
+            return "(busca indisponível, resposta sem checagem externa)\n\n" + _com_retry(False)
+    return _com_retry(False)
 
 
-def chamar_groq(modelo, prompt, sistema):
-    r = groq.chat.completions.create(
-        model=modelo,
-        messages=[{"role": "system", "content": sistema}, {"role": "user", "content": prompt}],
-        temperature=0.3,
-    )
-    return r.choices[0].message.content
+def chamar_groq(modelo, prompt, sistema, max_tokens=600):
+    ultimo = None
+    for i in range(3):
+        try:
+            r = groq.chat.completions.create(
+                model=modelo,
+                messages=[{"role": "system", "content": sistema}, {"role": "user", "content": prompt}],
+                temperature=0.3,
+                max_tokens=max_tokens,
+            )
+            return r.choices[0].message.content
+        except Exception as e:
+            ultimo = e
+            if "429" not in str(e) and "rate_limit" not in str(e):
+                raise
+            try:
+                espera = float(e.response.headers.get("retry-after"))
+            except Exception:
+                espera = 15 * (i + 1)
+            time.sleep(min(espera, 30) + random.random())
+    raise ultimo
 
 
 def segura(fn, *args):
